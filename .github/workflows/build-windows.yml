@@ -2,7 +2,6 @@ name: Build MAMO HARDWARE Windows EXE and MSI
 
 on:
 workflow_dispatch:
-
 push:
 branches:
 - main
@@ -31,6 +30,7 @@ steps:
     uses: actions/setup-node@v4
     with:
       node-version: "22"
+      cache: npm
 
   - name: Setup Rust Stable
     uses: dtolnay/rust-toolchain@stable
@@ -44,23 +44,24 @@ steps:
         src-tauri -> target
 
   - name: Install Node Dependencies
+    run: npm install --no-audit --no-fund
+
+  - name: Verify Required Project Files
     shell: pwsh
     run: |
-      npm install --no-audit --no-fund
+      $required = @(
+        "package.json",
+        "server.ts",
+        "server/tests.ts",
+        "scripts/prepare-tauri-bundle.mjs",
+        "src-tauri/tauri.conf.json",
+        "src-tauri/Cargo.toml"
+      )
 
-  - name: Verify Project Files
-    shell: pwsh
-    run: |
-      if (!(Test-Path "src-tauri/tauri.conf.json")) {
-        throw "Missing Tauri configuration"
-      }
-
-      if (!(Test-Path "scripts/prepare-tauri-bundle.mjs")) {
-        throw "Missing offline bundle preparation script"
-      }
-
-      if (!(Test-Path "server.ts")) {
-        throw "Missing local backend server"
+      foreach ($file in $required) {
+        if (!(Test-Path $file)) {
+          throw "Required project file is missing: $file"
+        }
       }
 
   - name: Run Automated Tests
@@ -68,9 +69,6 @@ steps:
 
   - name: TypeScript Validation
     run: npm run lint
-
-  - name: Build Frontend and Offline Backend
-    run: npm run build
 
   - name: Build Windows EXE and MSI
     shell: pwsh
@@ -82,11 +80,12 @@ steps:
   - name: Verify Installer Files
     shell: pwsh
     run: |
-      $exe = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
-      $msi = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
+      $bundle = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle"
+      $exe = Get-ChildItem "$bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+      $msi = Get-ChildItem "$bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
 
       if (!$exe -and !$msi) {
-        throw "No Windows installer was generated"
+        throw "No Windows installer was generated."
       }
 
       Write-Host "Generated installers:"
