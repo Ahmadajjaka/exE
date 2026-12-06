@@ -1,0 +1,13 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+data/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/server-bundle/*
+!src-tauri/server-bundle/.gitkeep

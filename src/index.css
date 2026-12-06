@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #F7F8FA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F4F9;
+  --primary: #2563EB;
+  --primary-hover: #1D4ED8;
+  --primary-soft: #EAF2FF;
+  --text-main: #202938;
+  --text-muted: #7B8494;
+  --border-hairline: #E7EAF0;
+  --silver-accent: #94A3B8;
+}
+
+.dark {
+  --bg-canvas: #0F141C;
+  --bg-surface: #171E29;
+  --bg-subtle: #1E2736;
+  --primary: #3B82F6;
+  --primary-hover: #2563EB;
+  --primary-soft: #1E3A5F;
+  --text-main: #F1F5F9;
+  --text-muted: #94A3B8;
+  --border-hairline: #273244;
+  --silver-accent: #64748B;
+}
+
+html,
+body {
+  font-family: 'Cairo', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-main);
+  direction: rtl;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3D Metallic Chrome & Silver Logo Treatments */
+.metallic-chrome-badge {
+  background: linear-gradient(145deg, #FFFFFF 0%, #E2E8F0 38%, #94A3B8 72%, #CBD5E1 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -2px 4px rgba(100, 116, 139, 0.35),
+    0 4px 12px rgba(32, 41, 56, 0.10);
+  border: 1px solid #CBD5E1;
+}
+
+.metallic-text-3d {
+  background: linear-gradient(180deg, #334155 0%, #1E293B 45%, #475569 75%, #0F172A 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.85));
+}
+
+.dark .metallic-text-3d {
+  background: linear-gradient(180deg, #F8FAFC 0%, #CBD5E1 50%, #94A3B8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+/* Print Engine Rules for Arabic RTL Invoices & Reports */
+@media print {
+  @page {
+    margin: 10mm;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tfoot {
+    display: table-footer-group;
+  }
+  tr,
+  .print-no-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

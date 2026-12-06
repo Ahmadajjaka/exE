@@ -1,0 +1,19 @@
+[package]
+name = "mamo-hardware"
+version = "1.0.0"
+description = "MAMO HARDWARE — متجر خردوات المامو — نظام إدارة المحاسبة والمخزون المحلي"
+authors = ["Ahmad Nawar Al Mamo"]
+edition = "2021"
+
+[lib]
+name = "mamo_hardware_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"

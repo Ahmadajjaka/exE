@@ -1,0 +1,6 @@
+{
+  "name": "MAMO HARDWARE — متجر خردوات المامو",
+  "description": "نظام محاسبة وإدارة مخزون ومبيعات متكامل يعمل محلياً دون إنترنت عبر SQLite بإدارة أحمد نوار المامو",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
