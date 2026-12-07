@@ -85,14 +85,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F7F8FA] via-[#FFFFFF] to-[#EAF2FF] dark:from-[#0F141C] dark:via-[#171E29] dark:to-[#1E293B] flex items-center justify-center p-6">
-      <div className="w-full max-w-4xl bg-white dark:bg-[#171E29] border border-[#E7EAF0] dark:border-slate-800 rounded-2xl shadow-lg overflow-hidden grid grid-cols-1 lg:grid-cols-5">
+    <div className="min-h-screen bg-gradient-to-br from-[#F7F8FA] via-[#FFFFFF] to-[#EAF2FF] dark:bg-none milky-way-shell flex items-center justify-center p-6">
+      <div className="w-full max-w-4xl bg-white dark:bg-[#0D1326]/92 dark:backdrop-blur-md border border-[#E7EAF0] dark:border-[#1E294B] rounded-2xl shadow-xl overflow-hidden grid grid-cols-1 lg:grid-cols-5">
         {/* Right Side Brand Panel (RTL) */}
-        <div className="lg:col-span-2 bg-gradient-to-b from-[#EAF2FF]/70 to-[#F7F8FA] dark:from-slate-800/70 dark:to-slate-900 p-8 flex flex-col justify-between border-b lg:border-b-0 lg:border-l border-[#E7EAF0] dark:border-slate-800">
+        <div className="lg:col-span-2 bg-gradient-to-b from-[#EAF2FF]/70 to-[#F7F8FA] dark:from-[#121A35] dark:to-[#090E1E] p-8 flex flex-col justify-between border-b lg:border-b-0 lg:border-l border-[#E7EAF0] dark:border-[#1E294B]">
           <div>
             <MamoLogo customLogoPath={status.storeLogoPath} size="lg" showText />
             <div className="mt-8 space-y-2">
-              <div className="text-xs font-semibold text-[#7B8494]">إدارة المتجر</div>
+              <div className="text-xs font-semibold text-[#7B8494] dark:text-slate-400">إدارة المتجر</div>
               <div className="text-xl font-black metallic-text-3d">{status.managerName}</div>
               <div className="text-[11px] font-bold tracking-widest text-slate-400">
                 AHMAD NAWAR AL MAMO
@@ -100,9 +100,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
           </div>
 
-          <div className="mt-8 pt-6 border-t border-[#E7EAF0] dark:border-slate-800 space-y-2 text-xs text-[#7B8494]">
+          <div className="mt-8 pt-6 border-t border-[#E7EAF0] dark:border-[#1E294B] space-y-2 text-xs text-[#7B8494] dark:text-slate-400">
             <div className="flex items-center gap-2 font-semibold text-[#202938] dark:text-slate-200">
-              <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
+              <ShieldCheck className="w-4 h-4 text-[#2563EB] dark:text-sky-400" />
               <span>نظام محلي 100% — SQLite</span>
             </div>
             <p className="leading-relaxed">

@@ -13,9 +13,12 @@ import {
   Monitor,
   Copy,
   Check,
+  FolderOpen,
+  ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
-import type { UserSession } from '../types';
-import { apiFetch, compressImageToWebp, downloadProtectedFile } from '../lib/api';
+import type { BackupConfig, UserSession } from '../types';
+import { apiFetch, compressImageToWebp, downloadProtectedFile, getAuthToken } from '../lib/api';
 
 interface BackupHistoryRow {
   id: number;
@@ -28,10 +31,11 @@ interface BackupHistoryRow {
   created_at: string;
 }
 
-export const BackupsView: React.FC<{ user: UserSession; onDatabaseRestoredOrWiped: () => void }> = ({
-  user,
-  onDatabaseRestoredOrWiped,
-}) => {
+export const BackupsView: React.FC<{
+  user: UserSession;
+  onDatabaseRestoredOrWiped: () => void;
+  onConfigUpdated?: () => void;
+}> = ({ user, onDatabaseRestoredOrWiped, onConfigUpdated }) => {
   const [history, setHistory] = useState<BackupHistoryRow[]>([]);
   const [backupPassword, setBackupPassword] = useState('');
   const [restorePassword, setRestorePassword] = useState('');
@@ -41,27 +45,130 @@ export const BackupsView: React.FC<{ user: UserSession; onDatabaseRestoredOrWipe
   const [err, setErr] = useState('');
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
+  // Local backup folder & data protection state
+  const [vaultConfig, setVaultConfig] = useState<BackupConfig | null>(null);
+  const [customBackupDir, setCustomBackupDir] = useState('');
+  const [autoBackupEnabled, setAutoBackupEnabled] = useState(true);
+  const [autoBackupIntervalHours, setAutoBackupIntervalHours] = useState('12');
+  const [autoBackupPassword, setAutoBackupPassword] = useState('');
+  const [savingVault, setSavingVault] = useState(false);
+  const [browserSyncFolderName, setBrowserSyncFolderName] = useState('');
+  const browserDirHandleRef = useRef<{
+    name: string;
+    getFileHandle: (name: string, opts: { create: boolean }) => Promise<{
+      createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }>;
+    }>;
+  } | null>(null);
+
   const loadHistory = async () => {
-    const list = await apiFetch<BackupHistoryRow[]>('/api/backups');
+    const [list, cfg] = await Promise.all([
+      apiFetch<BackupHistoryRow[]>('/api/backups'),
+      apiFetch<BackupConfig>('/api/backups/config').catch(() => null),
+    ]);
     setHistory(list);
+    if (cfg) {
+      setVaultConfig(cfg);
+      setCustomBackupDir(cfg.customBackupDir || '');
+      setAutoBackupEnabled(cfg.autoBackupEnabled);
+      setAutoBackupIntervalHours(String(cfg.autoBackupIntervalHours || 12));
+    }
   };
 
   useEffect(() => {
     loadHistory();
   }, []);
 
+  const syncFileToBrowserFolder = async (filename: string, url: string) => {
+    if (!browserDirHandleRef.current) return false;
+    try {
+      const headers = new Headers();
+      const token = getAuthToken();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      const res = await fetch(url, { headers });
+      if (!res.ok) return false;
+      const blob = await res.blob();
+      const fh = await browserDirHandleRef.current.getFileHandle(filename, { create: true });
+      const writable = await fh.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handlePickBrowserFolder = async () => {
+    setErr('');
+    const win = window as unknown as {
+      showDirectoryPicker?: (opts?: { mode?: string }) => Promise<{
+        name: string;
+        getFileHandle: (name: string, opts: { create: boolean }) => Promise<{
+          createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }>;
+        }>;
+      }>;
+    };
+    if (!win.showDirectoryPicker) {
+      setErr('المتصفح لا يدعم نافذة اختيار المجلد المباشرة؛ اكتب مسار المجلد المحلي في الحقل أعلاه (مثل D:\\MamoBackups).');
+      return;
+    }
+    try {
+      const handle = await win.showDirectoryPicker({ mode: 'readwrite' });
+      browserDirHandleRef.current = handle;
+      setBrowserSyncFolderName(handle.name);
+      setMsg(`تم ربط مجلد الكمبيوتر (${handle.name}) بنجاح لحفظ النسخ الاحتياطية مباشرة.`);
+    } catch {
+      // cancelled
+    }
+  };
+
+  const handleSaveVaultConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingVault(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await apiFetch<{ customBackupDir: string; customDirWritable: boolean }>('/api/backups/config', {
+        method: 'POST',
+        body: JSON.stringify({
+          customBackupDir,
+          autoBackupEnabled,
+          autoBackupIntervalHours: Number(autoBackupIntervalHours) || 12,
+          autoBackupPassword: autoBackupPassword || undefined,
+        }),
+      });
+      setAutoBackupPassword('');
+      setMsg(
+        res.customBackupDir
+          ? `تم ربط المجلد المحلي بنجاح: ${res.customBackupDir} وتفعيل الحماية والتخزين المزدوج.`
+          : 'تم حفظ إعدادات الحماية والنسخ التلقائي في مجلد النظام الافتراضي.'
+      );
+      await loadHistory();
+      onConfigUpdated?.();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : 'تعذر حفظ إعدادات مجلد النسخ.');
+    } finally {
+      setSavingVault(false);
+    }
+  };
+
   const handleCreateBackup = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
     setMsg('');
     try {
-      const res = await apiFetch<{ filename: string; isEncrypted: boolean }>('/api/backups/create', {
+      const res = await apiFetch<{ filename: string; isEncrypted: boolean; mirroredPath?: string }>('/api/backups/create', {
         method: 'POST',
         body: JSON.stringify({ password: backupPassword || undefined }),
       });
       setBackupPassword('');
+      const syncedBrowser = await syncFileToBrowserFolder(
+        res.filename,
+        `/api/backups/download/${encodeURIComponent(res.filename)}`
+      );
       setMsg(
-        `تم إنشاء النسخة الاحتياطية (${res.filename}) ${res.isEncrypted ? 'بصيغة مشفرة AES-256' : 'شاملة للصور وقاعدة البيانات'}.`
+        `تم إنشاء النسخة الاحتياطية (${res.filename}) ${res.isEncrypted ? 'بصيغة مشفرة AES-256' : 'شاملة للصور وقاعدة البيانات'}${
+          res.mirroredPath ? ` وحفظها في المجلد المحلي: ${res.mirroredPath}` : ''
+        }${syncedBrowser ? ` + مزامنتها داخل مجلد (${browserSyncFolderName})` : ''}.`
       );
       loadHistory();
     } catch (e2) {
@@ -185,6 +292,133 @@ export const BackupsView: React.FC<{ user: UserSession; onDatabaseRestoredOrWipe
           </div>
         )}
       </div>
+
+      {/* Custom Local Backup Folder & Data Protection Vault */}
+      {user.roleName === 'admin' && (
+        <form
+          onSubmit={handleSaveVaultConfig}
+          className="bg-white dark:bg-[#171E29] border border-[#E7EAF0] dark:border-slate-800 rounded-2xl p-5 space-y-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-extrabold flex items-center gap-2 text-[#2563EB]">
+              <ShieldCheck className="w-4 h-4" />
+              <span>نظام حماية البيانات وتحديد المجلد المحلي للنسخ الاحتياطي</span>
+            </h2>
+            {vaultConfig && (
+              <span className="text-[11px] font-bold text-emerald-600">
+                {vaultConfig.customDirResolved
+                  ? `مرتبط بالمجلد: ${vaultConfig.customDirResolved}`
+                  : `المسار الافتراضي: ${vaultConfig.defaultBackupDir}`}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-6">
+              <label className="block font-bold mb-1">مسار المجلد المحلي على الجهاز لحفظ النسخ الاحتياطية</label>
+              <input
+                type="text"
+                value={customBackupDir}
+                onChange={(e) => setCustomBackupDir(e.target.value)}
+                placeholder="مثال على Windows: D:\MamoBackups أو E:\Backups\Mamo"
+                dir="ltr"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 font-mono text-xs"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="block font-bold mb-1">دورية النسخ التلقائي (ساعات)</label>
+              <select
+                value={autoBackupIntervalHours}
+                onChange={(e) => setAutoBackupIntervalHours(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 font-bold"
+              >
+                <option value="6">كل 6 ساعات</option>
+                <option value="12">كل 12 ساعة</option>
+                <option value="24">يومياً (24 ساعة)</option>
+                <option value="72">كل 3 أيام</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="block font-bold mb-1">
+                كلمة مرور التشفير التلقائي {vaultConfig?.hasAutoBackupPassword ? '(مفعّلة)' : '(اختياري)'}
+              </label>
+              <input
+                type="password"
+                value={autoBackupPassword}
+                onChange={(e) => setAutoBackupPassword(e.target.value)}
+                placeholder={vaultConfig?.hasAutoBackupPassword ? 'اتركه فارغاً للإبقاء على الحالية' : 'كلمة سر لتشفير النسخ التلقائية'}
+                className="w-full px-3 py-2.5 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="flex items-center gap-2 font-bold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoBackupEnabled}
+                onChange={(e) => setAutoBackupEnabled(e.target.checked)}
+              />
+              <span>تفعيل النسخ الاحتياطي التلقائي المشفّر عند الخمول ووفق الجدول الزمني</span>
+            </label>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePickBrowserFolder}
+                className="px-3.5 py-2 rounded-xl bg-[#EAF2FF] text-[#2563EB] hover:bg-blue-100 font-bold flex items-center gap-1.5"
+              >
+                <FolderOpen className="w-4 h-4" />
+                <span>
+                  {browserSyncFolderName ? `مجلد المتصفح: ${browserSyncFolderName}` : 'اختيار مجلد من الكمبيوتر (للمتصفح)'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  setErr('');
+                  setMsg('');
+                  try {
+                    const out = await apiFetch<{ ran: boolean; result?: { filename: string; mirroredPath?: string } }>(
+                      '/api/backups/auto-run',
+                      { method: 'POST', body: JSON.stringify({ force: true }) }
+                    );
+                    if (out.ran && out.result) {
+                      await syncFileToBrowserFolder(
+                        out.result.filename,
+                        `/api/backups/download/${encodeURIComponent(out.result.filename)}`
+                      );
+                      setMsg(
+                        `تم تنفيذ النسخ الاحتياطي المحمي (${out.result.filename})${
+                          out.result.mirroredPath ? ` داخل ${out.result.mirroredPath}` : ''
+                        }.`
+                      );
+                      loadHistory();
+                    }
+                  } catch (e2) {
+                    setErr(e2 instanceof Error ? e2.message : 'فشل النسخ الفوري.');
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl border border-[#E7EAF0] dark:border-slate-700 font-bold flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>مزامنة فورية الآن</span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={savingVault}
+                className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold"
+              >
+                {savingVault ? 'جارٍ التحقق والحفظ...' : 'حفظ إعدادات الحماية والمجلد'}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
 
       {/* Backup History */}
       <div className="bg-white dark:bg-[#171E29] border border-[#E7EAF0] dark:border-slate-800 rounded-2xl overflow-hidden">
@@ -361,17 +595,39 @@ export const SettingsAndDiagnosticsView: React.FC<{
                 className="w-full px-3 py-2 rounded-xl border bg-[#F7F8FA] dark:bg-slate-800 tabular-nums"
               />
             </div>
+            <div>
+              <label className="block font-bold mb-1">تفعيل شاشة الوقوف (Splash) بعد الخمول (دقائق)</label>
+              <input
+                type="number"
+                min={1}
+                value={settings.standby_splash_minutes || '5'}
+                onChange={(e) => setSettings({ ...settings, standby_splash_minutes: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border bg-[#F7F8FA] dark:bg-slate-800 tabular-nums"
+              />
+            </div>
+            <div className="flex items-end">
+              <label className="w-full flex items-center gap-2 p-2.5 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={(settings.standby_require_password ?? '1') === '1'}
+                  onChange={(e) =>
+                    setSettings({ ...settings, standby_require_password: e.target.checked ? '1' : '0' })
+                  }
+                />
+                <span>طلب كلمة المرور عند العودة من شاشة الوقوف</span>
+              </label>
+            </div>
           </div>
 
           {/* Theme Mode Toggle */}
-          <div className="flex items-center justify-between p-3 rounded-xl bg-[#F7F8FA] dark:bg-slate-800">
-            <span className="font-bold">نمط الواجهة (الوضع النهاري هو الافتراضي)</span>
+          <div className="flex items-center justify-between p-3 rounded-xl bg-[#F7F8FA] dark:bg-[#0D1326] border border-[#E7EAF0] dark:border-[#1E294B]">
+            <span className="font-bold">نمط الواجهة (ليلي — مجرة درب التبانة هو الافتراضي)</span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setSettings({ ...settings, theme_mode: 'light' })}
                 className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1 ${
-                  (settings.theme_mode || 'light') === 'light' ? 'bg-[#2563EB] text-white' : 'text-[#7B8494]'
+                  settings.theme_mode === 'light' ? 'bg-[#2563EB] text-white' : 'text-[#7B8494] dark:text-slate-400'
                 }`}
               >
                 <Sun className="w-3.5 h-3.5" /> نهاري
@@ -380,10 +636,10 @@ export const SettingsAndDiagnosticsView: React.FC<{
                 type="button"
                 onClick={() => setSettings({ ...settings, theme_mode: 'dark' })}
                 className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1 ${
-                  settings.theme_mode === 'dark' ? 'bg-[#2563EB] text-white' : 'text-[#7B8494]'
+                  (settings.theme_mode || 'dark') === 'dark' ? 'bg-[#2563EB] text-white' : 'text-[#7B8494] dark:text-slate-400'
                 }`}
               >
-                <Moon className="w-3.5 h-3.5" /> ليلي
+                <Moon className="w-3.5 h-3.5" /> ليلي (مجرة درب التبانة)
               </button>
             </div>
           </div>

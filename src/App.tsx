@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import type { AuthStatus, PrintInvoicePayload, RouteKey, UserSession } from './types';
+import type { AuthStatus, BackupConfig, PrintInvoicePayload, RouteKey, UserSession } from './types';
 import { apiFetch, setAuthToken } from './lib/api';
+import { fetchPrinterHubState } from './lib/printers';
 import { SplashScreen } from './components/SplashScreen';
+import { StandbySplashScreen } from './components/StandbySplashScreen';
 import { AuthScreen } from './components/AuthScreen';
 import { ErpLayout } from './components/ErpLayout';
 import { DashboardView } from './components/DashboardView';
@@ -17,6 +19,7 @@ import { ReportsView } from './components/ReportsView';
 import { UsersView } from './components/UsersView';
 import { BackupsView, SettingsAndDiagnosticsView } from './components/BackupsAndSettingsView';
 import { InvoicePrintModal } from './components/InvoicePrintModal';
+import { PrinterHubModal } from './components/PrinterHubModal';
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
@@ -28,10 +31,37 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [printPayload, setPrintPayload] = useState<PrintInvoicePayload | null>(null);
 
+  // Standby Splash & Data Protection State
+  const [standbyOpen, setStandbyOpen] = useState(false);
+  const [standbyMinutes, setStandbyMinutes] = useState(5);
+  const [standbyRequirePassword, setStandbyRequirePassword] = useState(true);
+  const [autoLockMinutes, setAutoLockMinutes] = useState(15);
+  const [customBackupDir, setCustomBackupDir] = useState('');
+
+  // Printer Hub State
+  const [printerHubOpen, setPrinterHubOpen] = useState(false);
+  const [defaultPrinterName, setDefaultPrinterName] = useState('');
+
   const loadAuthStatus = useCallback(async () => {
     const status = await apiFetch<AuthStatus>('/api/auth/status');
     setAuthStatus(status);
-    document.documentElement.classList.toggle('dark', status.themeMode === 'dark');
+    document.documentElement.classList.toggle('dark', status.themeMode !== 'light');
+  }, []);
+
+  const refreshPeripheralsAndVault = useCallback(async () => {
+    try {
+      const prt = await fetchPrinterHubState();
+      const def = prt.profiles.find((p) => p.id === prt.defaultPrinterId);
+      setDefaultPrinterName(def?.name || '');
+    } catch {
+      // ignore
+    }
+    try {
+      const cfg = await apiFetch<BackupConfig>('/api/backups/config');
+      setCustomBackupDir(cfg.customDirResolved || cfg.customBackupDir || '');
+    } catch {
+      // ignore if user lacks backup permission
+    }
   }, []);
 
   const refreshMe = useCallback(async () => {
@@ -40,21 +70,29 @@ export default function App() {
         user: UserSession;
         todayRate: number | null;
         isTodayRateUpdated: boolean;
+        standbySplashMinutes?: number;
+        standbyRequirePassword?: boolean;
+        autoLockMinutes?: number;
       }>('/api/auth/me');
       setUser(me.user);
       setTodayRate(me.todayRate ?? 0);
       setIsTodayRateUpdated(me.isTodayRateUpdated);
+      if (me.standbySplashMinutes) setStandbyMinutes(me.standbySplashMinutes);
+      if (typeof me.standbyRequirePassword === 'boolean') setStandbyRequirePassword(me.standbyRequirePassword);
+      if (me.autoLockMinutes) setAutoLockMinutes(me.autoLockMinutes);
+      await refreshPeripheralsAndVault();
     } catch {
       setUser(null);
       setAuthToken(null);
     }
-  }, []);
+  }, [refreshPeripheralsAndVault]);
 
   useEffect(() => {
     loadAuthStatus();
   }, [loadAuthStatus]);
 
   const handleLockLogout = useCallback(async () => {
+    setStandbyOpen(false);
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -66,25 +104,48 @@ export default function App() {
     await loadAuthStatus();
   }, [loadAuthStatus]);
 
-  // Auto-lock on inactivity (15 mins default)
+  const enterStandbySplash = useCallback(() => {
+    setStandbyOpen(true);
+    // Run automatic encrypted backup in background if due when workstation enters standby
+    apiFetch('/api/backups/auto-run', {
+      method: 'POST',
+      body: JSON.stringify({ force: false }),
+    }).catch(() => {});
+  }, []);
+
+  // Inactivity Watcher -> Standby Splash Screen & Full Session Lock
   useEffect(() => {
     if (!user) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const resetTimer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
+    let standbyTimer: ReturnType<typeof setTimeout>;
+    let lockTimer: ReturnType<typeof setTimeout>;
+
+    const resetTimers = () => {
+      clearTimeout(standbyTimer);
+      clearTimeout(lockTimer);
+      if (!standbyOpen) {
+        standbyTimer = setTimeout(() => {
+          enterStandbySplash();
+        }, Math.max(1, standbyMinutes) * 60 * 1000);
+      }
+      lockTimer = setTimeout(() => {
         handleLockLogout();
-      }, 15 * 60 * 1000);
+      }, Math.max(2, autoLockMinutes) * 60 * 1000);
     };
-    window.addEventListener('mousemove', resetTimer);
-    window.addEventListener('keydown', resetTimer);
-    resetTimer();
+
+    const events = ['mousemove', 'keydown', 'mousedown', 'touchstart', 'scroll'];
+    for (const ev of events) {
+      window.addEventListener(ev, resetTimers, { passive: true });
+    }
+    resetTimers();
+
     return () => {
-      clearTimeout(timer);
-      window.removeEventListener('mousemove', resetTimer);
-      window.removeEventListener('keydown', resetTimer);
+      clearTimeout(standbyTimer);
+      clearTimeout(lockTimer);
+      for (const ev of events) {
+        window.removeEventListener(ev, resetTimers);
+      }
     };
-  }, [user, handleLockLogout]);
+  }, [user, standbyOpen, standbyMinutes, autoLockMinutes, enterStandbySplash, handleLockLogout]);
 
   if (showSplash) {
     return (
@@ -98,7 +159,7 @@ export default function App() {
 
   if (!authStatus) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] text-sm font-bold text-[#7B8494]">
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-[#050816] milky-way-shell text-sm font-bold text-[#7B8494] dark:text-slate-300">
         جارٍ تشغيل النظام المحلي...
       </div>
     );
@@ -110,6 +171,7 @@ export default function App() {
         status={authStatus}
         onAuthenticated={async (session) => {
           setUser(session);
+          setStandbyOpen(false);
           await refreshMe();
         }}
         onRefreshStatus={loadAuthStatus}
@@ -135,6 +197,9 @@ export default function App() {
             setActiveRoute('products');
           }
         }}
+        onOpenPrinters={() => setPrinterHubOpen(true)}
+        onEnterStandby={enterStandbySplash}
+        defaultPrinterName={defaultPrinterName}
       >
         {activeRoute === 'dashboard' && <DashboardView onNavigate={setActiveRoute} />}
         {activeRoute === 'products' && <ProductsView globalSearch={globalSearch} />}
@@ -167,6 +232,7 @@ export default function App() {
               await refreshMe();
               setActiveRoute('dashboard');
             }}
+            onConfigUpdated={refreshPeripheralsAndVault}
           />
         )}
         {activeRoute === 'settings' && (
@@ -185,7 +251,25 @@ export default function App() {
           storeLogoPath={authStatus.storeLogoPath}
           managerName={authStatus.managerName}
           isAdmin={user.roleName === 'admin'}
+          onOpenPrinters={() => setPrinterHubOpen(true)}
           onClose={() => setPrintPayload(null)}
+        />
+      )}
+
+      {printerHubOpen && (
+        <PrinterHubModal
+          onClose={() => setPrinterHubOpen(false)}
+          onUpdated={refreshPeripheralsAndVault}
+        />
+      )}
+
+      {standbyOpen && (
+        <StandbySplashScreen
+          user={user}
+          requirePassword={standbyRequirePassword}
+          customBackupDir={customBackupDir}
+          onUnlock={() => setStandbyOpen(false)}
+          onSwitchUser={handleLockLogout}
         />
       )}
     </>

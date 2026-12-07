@@ -21,7 +21,7 @@ import {
   downloadProtectedFile,
   formatCurrencyValue,
 } from '../lib/api';
-import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { BarcodeScanner } from './BarcodeScanner';
 
 interface ProductsResponse {
   items: Product[];
@@ -319,15 +319,24 @@ export const ProductsView: React.FC<{ globalSearch: string }> = ({ globalSearch 
               className="w-full pr-9 pl-3 py-2 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 text-xs"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => setScannerTarget('search')}
-            title="مسح الباركود بالكاميرا أو قارئ USB"
-            className="px-3 py-2 rounded-xl bg-[#EAF2FF] hover:bg-blue-100 text-[#2563EB] text-xs font-bold flex items-center gap-1.5 shrink-0"
-          >
-            <ScanBarcode className="w-4 h-4" />
-            <span className="hidden sm:inline">مسح باركود</span>
-          </button>
+          <BarcodeScanner
+            open={scannerTarget === 'search'}
+            onOpenChange={(isOpen) => {
+              if (!isOpen && scannerTarget === 'search') setScannerTarget(null);
+              if (isOpen) setScannerTarget('search');
+            }}
+            enableGlobalUsb={true}
+            pauseGlobalUsb={modalOpen || Boolean(stocktakeProd) || Boolean(movementsProd)}
+            buttonLabel="مسح باركود"
+            showUsbReadyHint={true}
+            title="بحث سريع في المخزون بالباركود (كاميرا / USB)"
+            subtitle="امسح الباركود بالكاميرا أو قارئ USB لتصفية المنتجات والبحث عنها فوراً."
+            onDetected={(code) => {
+              setSearch(code);
+              setStatusMsg(`تم البحث في المخزون بالباركود: ${code}`);
+              setScannerTarget(null);
+            }}
+          />
         </div>
 
         <select
@@ -751,18 +760,19 @@ export const ProductsView: React.FC<{ globalSearch: string }> = ({ globalSearch 
           </div>
         </div>
       )}
-      {scannerTarget && (
-        <BarcodeScannerModal
-          title={scannerTarget === 'search' ? 'بحث سريع بالباركود (كاميرا / USB)' : 'إضافة باركود للصنف (كاميرا / USB)'}
+      {scannerTarget === 'form' && (
+        <BarcodeScanner
+          open={true}
+          enableGlobalUsb={false}
+          showTriggerButton={false}
+          title="إضافة باركود للصنف (كاميرا / USB)"
           onDetected={(code) => {
-            if (scannerTarget === 'search') {
-              setSearch(code);
-            } else {
-              setForm((prev) => ({ ...prev, barcode: code }));
-            }
+            setForm((prev) => ({ ...prev, barcode: code }));
             setScannerTarget(null);
           }}
-          onClose={() => setScannerTarget(null)}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setScannerTarget(null);
+          }}
         />
       )}
     </div>

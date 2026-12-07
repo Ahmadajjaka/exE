@@ -534,13 +534,13 @@ export const CategoriesAndRatesView: React.FC<{
                         setCatCurrency(c.currency);
                         setCatDesc(c.description || '');
                       }}
-                      className="p-1.5 rounded-lg hover:bg-[#F7F8FA] text-[#7B8494] hover:text-[#2563EB]"
+                      className="p-1.5 rounded-lg hover:bg-[#F7F8FA] dark:hover:bg-[#141D36] text-[#7B8494] hover:text-[#2563EB]"
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleDeleteCat(c.id)}
-                      className="p-1.5 rounded-lg hover:bg-[#F7F8FA] text-[#7B8494] hover:text-red-600"
+                      className="p-1.5 rounded-lg hover:bg-[#F7F8FA] dark:hover:bg-[#141D36] text-[#7B8494] hover:text-red-600"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

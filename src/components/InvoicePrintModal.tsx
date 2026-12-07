@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { Printer, X, Eye, EyeOff } from 'lucide-react';
-import type { PrintInvoicePayload } from '../types';
-import { formatSyp, getPaymentMethodLabel } from '../lib/api';
+import React, { useEffect, useState } from 'react';
+import { Printer, X, Eye, EyeOff, Wifi, Bluetooth } from 'lucide-react';
+import type { PrinterProfile, PrintInvoicePayload } from '../types';
+import { apiFetch, formatSyp, getPaymentMethodLabel } from '../lib/api';
+import { fetchPrinterHubState, printEscPosViaBluetooth } from '../lib/printers';
 import { MamoLogo } from './MamoLogo';
 
 interface InvoicePrintModalProps {
@@ -9,6 +10,7 @@ interface InvoicePrintModalProps {
   isAdmin?: boolean;
   storeLogoPath?: string;
   managerName?: string;
+  onOpenPrinters?: () => void;
   onClose: () => void;
 }
 
@@ -17,6 +19,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   isAdmin = true,
   storeLogoPath,
   managerName = 'أحمد نوار المامو',
+  onOpenPrinters,
   onClose,
 }) => {
   const [paper, setPaper] = useState<'a4' | '80mm' | '58mm'>('a4');
@@ -25,6 +28,20 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   const [showDiscounts, setShowDiscounts] = useState(true);
   const [showNotes, setShowNotes] = useState(true);
   const [fontSize, setFontSize] = useState(12);
+  const [defaultPrinter, setDefaultPrinter] = useState<PrinterProfile | null>(null);
+  const [printStatus, setPrintStatus] = useState('');
+
+  useEffect(() => {
+    fetchPrinterHubState()
+      .then((res) => {
+        const found = res.profiles.find((p) => p.id === res.defaultPrinterId) || res.profiles[0] || null;
+        if (found) {
+          setDefaultPrinter(found);
+          setPaper(found.paperSize);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const isSales = payload.kind === 'sales';
   const title = isSales ? 'فاتورة مبيعات' : 'فاتورة مشتريات';
@@ -100,7 +117,86 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
           </label>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {defaultPrinter?.connectionType === 'wifi_ip' && (
+            <button
+              type="button"
+              onClick={async () => {
+                setPrintStatus('');
+                try {
+                  const res = await apiFetch<{ message: string }>('/api/printers/print-escpos', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      host: defaultPrinter.host,
+                      port: defaultPrinter.port || 9100,
+                      paperWidth: paper === '58mm' ? '58mm' : '80mm',
+                      storeTitle: 'MAMO HARDWARE',
+                      subtitle: title,
+                      headerLines: [
+                        `Invoice: ${payload.invoice.invoice_number}`,
+                        `Date: ${payload.invoice.invoice_date} ${payload.invoice.invoice_time}`,
+                        `Party: ${payload.invoice.party_name}`,
+                      ],
+                      bodyLines: payload.items.map(
+                        (it) => `${it.product_name} x${it.qty} = ${formatSyp(it.line_total_syp_minor)}`
+                      ),
+                      footerLines: [
+                        `Total: ${formatSyp(payload.invoice.total_syp_minor)}`,
+                        `Paid: ${formatSyp(payload.invoice.paid_syp_minor)}`,
+                        `Remaining: ${formatSyp(payload.invoice.remaining_syp_minor)}`,
+                      ],
+                      openCashDrawer: defaultPrinter.openCashDrawer,
+                      cutPaper: defaultPrinter.cutPaper,
+                    }),
+                  });
+                  setPrintStatus(res.message);
+                } catch (err) {
+                  setPrintStatus(err instanceof Error ? err.message : 'فشلت طباعة Wi-Fi.');
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+            >
+              <Wifi className="w-4 h-4" />
+              <span>طباعة Wi-Fi ({defaultPrinter.name})</span>
+            </button>
+          )}
+          {defaultPrinter?.connectionType === 'bluetooth' && (
+            <button
+              type="button"
+              onClick={async () => {
+                setPrintStatus('');
+                const sent = await printEscPosViaBluetooth(
+                  [
+                    'MAMO HARDWARE',
+                    `${title} - ${payload.invoice.invoice_number}`,
+                    `Date: ${payload.invoice.invoice_date}`,
+                    ...payload.items.map((it) => `${it.product_name} x${it.qty} = ${formatSyp(it.line_total_syp_minor)}`),
+                    `Total: ${formatSyp(payload.invoice.total_syp_minor)}`,
+                  ],
+                  defaultPrinter.cutPaper,
+                  defaultPrinter.openCashDrawer
+                );
+                if (sent) {
+                  setPrintStatus(`تم إرسال الفاتورة إلى طابعة البلوتوث (${defaultPrinter.name}).`);
+                } else {
+                  window.print();
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
+            >
+              <Bluetooth className="w-4 h-4" />
+              <span>طباعة Bluetooth</span>
+            </button>
+          )}
+          {onOpenPrinters && (
+            <button
+              type="button"
+              onClick={onOpenPrinters}
+              className="px-3 py-2 rounded-xl border border-[#E7EAF0] dark:border-slate-700 text-xs font-bold hover:bg-[#EAF2FF]"
+            >
+              إعداد الطابعات
+            </button>
+          )}
           <button
             onClick={() => window.print()}
             className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold flex items-center gap-1.5"
@@ -116,6 +212,12 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
           </button>
         </div>
       </div>
+
+      {printStatus && (
+        <div className="no-print mx-auto mt-3 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+          {printStatus}
+        </div>
+      )}
 
       {/* Printable Sheet (Pure white paper, royal blue headings, silver dividers — matches Screenshot 3) */}
       <div className="flex-1 py-6 px-4 flex justify-center">

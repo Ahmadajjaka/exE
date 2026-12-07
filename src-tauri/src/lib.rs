@@ -99,7 +99,7 @@ pub fn run() {
             };
 
             WebviewWindowBuilder::new(app, "main", target_url)
-                .title("MAMO HARDWARE — متجر خردوات المامو")
+                .title("خردوات المامو — MAMO HARDWARE")
                 .inner_size(1366.0, 840.0)
                 .min_inner_size(1024.0, 700.0)
                 .resizable(true)

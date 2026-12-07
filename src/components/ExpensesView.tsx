@@ -112,7 +112,7 @@ export const ExpensesView: React.FC<{ user: UserSession }> = ({ user }) => {
         <div className="flex items-center gap-2">
           <button
             onClick={handleExport}
-            className="px-3.5 py-2 rounded-xl bg-white border border-[#E7EAF0] text-xs font-bold flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#0D1326] border border-[#E7EAF0] dark:border-[#1E294B] text-xs font-bold flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5 text-[#2563EB]" />
             <span>تصدير Excel</span>
@@ -222,7 +222,7 @@ export const ExpensesView: React.FC<{ user: UserSession }> = ({ user }) => {
               </tr>
             ) : (
               items.map((e, idx) => (
-                <tr key={e.id} className="hover:bg-[#F7F8FA]">
+                <tr key={e.id} className="hover:bg-[#F7F8FA] dark:hover:bg-[#141D36]">
                   <td className="p-3 tabular-nums text-[#7B8494]">{idx + 1}</td>
                   <td className="p-3 tabular-nums">{e.expense_date}</td>
                   <td className="p-3 font-bold">{e.title}</td>

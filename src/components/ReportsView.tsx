@@ -152,7 +152,7 @@ export const ReportsView: React.FC<{ user: UserSession }> = ({ user }) => {
         <div className="flex items-center gap-2">
           <button
             onClick={handleExportExcel}
-            className="px-3.5 py-2 rounded-xl bg-white border border-[#E7EAF0] text-xs font-bold flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#0D1326] border border-[#E7EAF0] dark:border-[#1E294B] text-xs font-bold flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5 text-[#2563EB]" />
             <span>تصدير Excel</span>
@@ -358,7 +358,7 @@ export const ReportsView: React.FC<{ user: UserSession }> = ({ user }) => {
 
             {subTab === 'products' && (
               <table className="w-full text-xs">
-                <thead className="bg-[#F7F8FA] text-[#7B8494] border-b">
+                <thead className="bg-[#F7F8FA] dark:bg-[#141D36] text-[#7B8494] dark:text-slate-400 border-b border-[#E7EAF0] dark:border-[#1E294B]">
                   <tr>
                     <th className="p-3 text-right">الصنف</th>
                     <th className="p-3 text-right">التصنيف</th>
@@ -387,7 +387,7 @@ export const ReportsView: React.FC<{ user: UserSession }> = ({ user }) => {
 
             {subTab === 'categories' && (
               <table className="w-full text-xs">
-                <thead className="bg-[#F7F8FA] text-[#7B8494] border-b">
+                <thead className="bg-[#F7F8FA] dark:bg-[#141D36] text-[#7B8494] dark:text-slate-400 border-b border-[#E7EAF0] dark:border-[#1E294B]">
                   <tr>
                     <th className="p-3 text-right">التصنيف</th>
                     <th className="p-3 text-center">إيرادات المبيعات</th>
@@ -412,7 +412,7 @@ export const ReportsView: React.FC<{ user: UserSession }> = ({ user }) => {
 
             {subTab === 'stagnant' && (
               <table className="w-full text-xs">
-                <thead className="bg-[#F7F8FA] text-[#7B8494] border-b">
+                <thead className="bg-[#F7F8FA] dark:bg-[#141D36] text-[#7B8494] dark:text-slate-400 border-b border-[#E7EAF0] dark:border-[#1E294B]">
                   <tr>
                     <th className="p-3 text-right">الصنف الراكد</th>
                     <th className="p-3 text-center">الكمية بالمخزون</th>

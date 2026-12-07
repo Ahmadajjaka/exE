@@ -8,8 +8,10 @@ import {
   UPLOADS_DIR,
   closeDb,
   ensureDirectories,
+  getSetting,
   openConfiguredDb,
   reopenDb,
+  setSetting,
   writeAuditLog,
 } from './db.ts';
 
@@ -20,12 +22,40 @@ interface BackupEnvelope {
   salt?: string;
   iv?: string;
   authTag?: string;
+  sha256?: string;
   payloadBase64: string;
 }
 
 interface PlainArchiveBundle {
   dbBase64: string;
   uploads: Array<{ relativePath: string; dataBase64: string }>;
+}
+
+export function validateBackupFolder(rawDir: string): {
+  ok: boolean;
+  resolvedPath: string;
+  writable: boolean;
+  error?: string;
+} {
+  const trimmed = rawDir.trim();
+  if (!trimmed) {
+    return { ok: true, resolvedPath: '', writable: true };
+  }
+  const resolved = path.resolve(trimmed);
+  try {
+    fs.mkdirSync(resolved, { recursive: true });
+    const probeFile = path.join(resolved, `.mamo-write-probe-${Date.now()}.tmp`);
+    fs.writeFileSync(probeFile, 'ok', 'utf8');
+    fs.rmSync(probeFile, { force: true });
+    return { ok: true, resolvedPath: resolved, writable: true };
+  } catch (err) {
+    return {
+      ok: false,
+      resolvedPath: resolved,
+      writable: false,
+      error: err instanceof Error ? err.message : 'تعذر الكتابة في المجلد المحدد.',
+    };
+  }
 }
 
 function collectUploadsRecursive(dir: string, base: string): Array<{ relativePath: string; dataBase64: string }> {
@@ -74,6 +104,7 @@ export async function createFullBackup(
     uploads: collectUploadsRecursive(UPLOADS_DIR, UPLOADS_DIR),
   };
   const bundleJson = Buffer.from(JSON.stringify(bundle), 'utf8');
+  const sha256 = crypto.createHash('sha256').update(bundleJson).digest('hex');
 
   let envelope: BackupEnvelope;
   const hasPassword = Boolean(options.password && options.password.trim().length > 0);
@@ -92,6 +123,7 @@ export async function createFullBackup(
       salt: salt.toString('hex'),
       iv: iv.toString('hex'),
       authTag: authTag.toString('hex'),
+      sha256,
       payloadBase64: encrypted.toString('base64'),
     };
   } else {
@@ -99,35 +131,84 @@ export async function createFullBackup(
       magic: 'MAMO_HARDWARE_BAK_V1',
       createdAt: new Date().toISOString(),
       encrypted: false,
+      sha256,
       payloadBase64: bundleJson.toString('base64'),
     };
   }
 
   const filename = `mamo-backup-${timestamp}.mamobak`;
   const finalPath = path.join(BACKUPS_DIR, filename);
-  fs.writeFileSync(finalPath, JSON.stringify(envelope), 'utf8');
+  const serializedEnvelope = JSON.stringify(envelope);
+  fs.writeFileSync(finalPath, serializedEnvelope, 'utf8');
   const stats = fs.statSync(finalPath);
+
+  // Mirror to custom local backup directory if configured and writable
+  let mirroredPath = '';
+  const customDir = getSetting(db, 'custom_backup_dir', '').trim();
+  if (customDir) {
+    const dirCheck = validateBackupFolder(customDir);
+    if (dirCheck.ok && dirCheck.writable && dirCheck.resolvedPath) {
+      const mirrorTarget = path.join(dirCheck.resolvedPath, filename);
+      fs.writeFileSync(mirrorTarget, serializedEnvelope, 'utf8');
+      // Also store latest raw SQLite mirror for emergency offline recovery
+      const latestDbTarget = path.join(dirCheck.resolvedPath, 'mamo_hardware_latest.db');
+      fs.writeFileSync(latestDbTarget, dbBuffer);
+      mirroredPath = mirrorTarget;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  setSetting(db, 'auto_backup_last_at', nowIso);
+
+  const noteText = [options.notes || '', mirroredPath ? `محفوظ في المجلد المحلي: ${mirroredPath}` : '']
+    .filter(Boolean)
+    .join(' · ');
 
   db.prepare(
     `INSERT INTO backup_history (filename, file_path, backup_type, is_encrypted, file_size_bytes, integrity_ok, notes, user_name, created_at)
      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`
   ).run(
     filename,
-    finalPath,
+    mirroredPath || finalPath,
     options.backupType,
     hasPassword ? 1 : 0,
     stats.size,
-    options.notes || '',
+    noteText,
     options.userName,
-    new Date().toISOString()
+    nowIso
   );
 
   return {
     filename,
     filePath: finalPath,
+    mirroredPath,
+    sha256,
     sizeBytes: stats.size,
     isEncrypted: hasPassword,
   };
+}
+
+export async function runAutoBackupIfDue(db: Database.Database, userName: string, force = false) {
+  const enabled = getSetting(db, 'auto_backup_enabled', '1') === '1';
+  if (!enabled && !force) {
+    return { ran: false, reason: 'disabled' as const };
+  }
+  const intervalHours = Math.max(1, Number(getSetting(db, 'auto_backup_interval_hours', '12')) || 12);
+  const lastAt = getSetting(db, 'auto_backup_last_at', '');
+  if (!force && lastAt) {
+    const elapsedMs = Date.now() - new Date(lastAt).getTime();
+    if (!Number.isNaN(elapsedMs) && elapsedMs < intervalHours * 3600 * 1000) {
+      return { ran: false, reason: 'not_due' as const };
+    }
+  }
+  const autoPass = getSetting(db, 'auto_backup_password', '');
+  const result = await createFullBackup(db, {
+    password: autoPass || undefined,
+    backupType: 'auto',
+    userName,
+    notes: 'نسخة احتياطية تلقائية محمية',
+  });
+  return { ran: true, result };
 }
 
 export async function createRawSqliteSnapshot(db: Database.Database): Promise<{ filename: string; filePath: string }> {

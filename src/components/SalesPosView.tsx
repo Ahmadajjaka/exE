@@ -8,11 +8,10 @@ import {
   CheckCircle2,
   ShoppingBag,
   Ban,
-  ScanBarcode,
 } from 'lucide-react';
 import type { Category, Customer, PrintInvoicePayload, Product, UserSession } from '../types';
 import { apiFetch, formatSyp, getPaymentMethodLabel } from '../lib/api';
-import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { BarcodeScanner } from './BarcodeScanner';
 
 interface CartLine {
   product: Product;
@@ -173,6 +172,7 @@ export const SalesPosView: React.FC<{
     async (rawCode: string) => {
       const code = rawCode.trim();
       if (!code) return;
+      setCatalogSearch(code);
       setErrorMsg('');
       try {
         const res = await apiFetch<{
@@ -197,36 +197,6 @@ export const SalesPosView: React.FC<{
     },
     [addToCart]
   );
-
-  // Global USB barcode scanner wedge listener while on POS tab
-  useEffect(() => {
-    if (tab !== 'pos' || scannerOpen || customerGuardOpen) return;
-    let buffer = '';
-    let lastTime = 0;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
-        return;
-      }
-      const now = Date.now();
-      if (now - lastTime > 120) buffer = '';
-      lastTime = now;
-
-      if (e.key === 'Enter') {
-        if (buffer.trim().length >= 3) {
-          e.preventDefault();
-          handleBarcodeLookup(buffer.trim());
-        }
-        buffer = '';
-      } else if (e.key.length === 1) {
-        buffer += e.key;
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, scannerOpen, customerGuardOpen, handleBarcodeLookup]);
 
   const subtotalSyp = cart.reduce(
     (sum, l) => sum + Math.max(0, Math.round(l.qty * l.unitPriceSyp - l.discountSyp)),
@@ -458,15 +428,19 @@ export const SalesPosView: React.FC<{
                   className="w-full pr-9 pl-3 py-2 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 text-xs"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setScannerOpen(true)}
-                title="مسح الباركود بالكاميرا أو قارئ USB"
-                className="px-3 py-2 rounded-xl bg-[#EAF2FF] hover:bg-blue-100 text-[#2563EB] text-xs font-bold flex items-center gap-1.5 shrink-0"
-              >
-                <ScanBarcode className="w-4 h-4" />
-                <span className="hidden sm:inline">باركود</span>
-              </button>
+              <BarcodeScanner
+                open={scannerOpen}
+                onOpenChange={setScannerOpen}
+                enableGlobalUsb={true}
+                pauseGlobalUsb={tab !== 'pos' || customerGuardOpen}
+                buttonLabel="باركود"
+                title="مسح باركود الصنف أو التصنيف لنقطة البيع"
+                subtitle="امسح بالكاميرا أو قارئ USB لإدراج الصنف في البحث والفاتورة فوراً."
+                onDetected={(code) => {
+                  setScannerOpen(false);
+                  handleBarcodeLookup(code);
+                }}
+              />
             </div>
 
             {/* Category Multi-Filter Pills */}
@@ -792,7 +766,7 @@ export const SalesPosView: React.FC<{
                   </tr>
                 ) : (
                   invoices.map((inv) => (
-                    <tr key={inv.id} className={inv.is_voided ? 'opacity-50 bg-red-50/30' : 'hover:bg-[#F7F8FA]'}>
+                    <tr key={inv.id} className={inv.is_voided ? 'opacity-50 bg-red-50/30 dark:bg-red-950/30' : 'hover:bg-[#F7F8FA] dark:hover:bg-[#141D36]'}>
                       <td className="p-3 font-bold tabular-nums">{inv.invoice_number}</td>
                       <td className="p-3 tabular-nums">{inv.invoice_date}</td>
                       <td className="p-3 font-semibold">{inv.customer_name}</td>
@@ -937,17 +911,6 @@ export const SalesPosView: React.FC<{
             </form>
           </div>
         </div>
-      )}
-      {scannerOpen && (
-        <BarcodeScannerModal
-          title="مسح باركود الصنف أو التصنيف لنقطة البيع"
-          subtitle="امسح بالكاميرا أو قارئ USB لإضافة الصنف مباشرة للفاتورة أو تصفية التصنيف."
-          onDetected={(code) => {
-            setScannerOpen(false);
-            handleBarcodeLookup(code);
-          }}
-          onClose={() => setScannerOpen(false)}
-        />
       )}
     </div>
   );

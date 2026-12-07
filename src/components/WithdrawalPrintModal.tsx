@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Printer, X, UserCheck, Building2 } from 'lucide-react';
 import type { WithdrawalVoucherPayload } from '../types';
 import { formatSyp, getPaymentMethodLabel } from '../lib/api';
+import { fetchPrinterHubState } from '../lib/printers';
 import { MamoLogo } from './MamoLogo';
 
 interface WithdrawalPrintModalProps {
@@ -18,6 +19,14 @@ export const WithdrawalPrintModal: React.FC<WithdrawalPrintModalProps> = ({
   onClose,
 }) => {
   const [paper, setPaper] = useState<'a4' | '80mm'>('a4');
+  useEffect(() => {
+    fetchPrinterHubState()
+      .then((res) => {
+        const found = res.profiles.find((p) => p.id === res.defaultPrinterId) || res.profiles[0];
+        if (found) setPaper(found.paperSize === 'a4' ? 'a4' : '80mm');
+      })
+      .catch(() => {});
+  }, []);
   const isEmployee = voucher.withdrawal_type === 'employee';
   const drawerName = isEmployee ? (voucher.employee_name || 'موظف') : (voucher.owner_name || managerName);
 

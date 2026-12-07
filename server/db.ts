@@ -568,8 +568,16 @@ export function runMigrations(db: Database.Database) {
         ['base_currency', 'SYP'],
         ['debt_alert_days', '10'],
         ['auto_lock_minutes', '15'],
+        ['standby_splash_minutes', '5'],
+        ['standby_require_password', '1'],
         ['auto_backup_enabled', '1'],
-        ['theme_mode', 'light'],
+        ['auto_backup_interval_hours', '12'],
+        ['auto_backup_last_at', ''],
+        ['custom_backup_dir', ''],
+        ['auto_backup_password', ''],
+        ['printer_profiles_json', '[]'],
+        ['default_printer_id', ''],
+        ['theme_mode', 'dark'],
         ['print_font_size', '12'],
         ['print_margin_mm', '10'],
         ['tax_enabled', '0'],
@@ -645,6 +653,19 @@ export function runMigrations(db: Database.Database) {
     });
 
     migrateV2();
+  }
+
+  if (currentVersion < 3) {
+    const migrateV3 = db.transaction(() => {
+      db.prepare(
+        `INSERT INTO settings (key, value) VALUES ('theme_mode', 'dark')
+         ON CONFLICT(key) DO UPDATE SET value = 'dark'`
+      ).run();
+      db.prepare(`INSERT INTO migrations (version, name, applied_at) VALUES (3, 'milky_way_night_theme_default', ?)`).run(
+        new Date().toISOString()
+      );
+    });
+    migrateV3();
   }
 }
 

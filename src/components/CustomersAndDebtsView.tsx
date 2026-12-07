@@ -99,7 +99,7 @@ export const CustomersView: React.FC = () => {
               </tr>
             ) : (
               customers.map((c) => (
-                <tr key={c.id} className="hover:bg-[#F7F8FA]">
+                <tr key={c.id} className="hover:bg-[#F7F8FA] dark:hover:bg-[#141D36]">
                   <td className="p-3 font-bold">{c.name}</td>
                   <td className="p-3 tabular-nums">{c.phone || '-'}</td>
                   <td className="p-3 text-[#7B8494]">{c.address || '-'}</td>

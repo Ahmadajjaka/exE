@@ -21,6 +21,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   RefreshCw,
+  Printer,
+  MonitorPause,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import type { NotificationItem, RouteKey, UserSession } from '../types';
 import { apiFetch, formatArabicToday } from '../lib/api';
@@ -37,6 +41,9 @@ interface ErpLayoutProps {
   onRateUpdated: () => void;
   globalSearch: string;
   onGlobalSearchChange: (q: string) => void;
+  onOpenPrinters: () => void;
+  onEnterStandby: () => void;
+  defaultPrinterName?: string;
   children: React.ReactNode;
 }
 
@@ -69,6 +76,9 @@ export const ErpLayout: React.FC<ErpLayoutProps> = ({
   onRateUpdated,
   globalSearch,
   onGlobalSearchChange,
+  onOpenPrinters,
+  onEnterStandby,
+  defaultPrinterName,
   children,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
@@ -76,6 +86,25 @@ export const ErpLayout: React.FC<ErpLayoutProps> = ({
   const [quickRateOpen, setQuickRateOpen] = useState(false);
   const [quickRateVal, setQuickRateVal] = useState(String(todayRate || 15000));
   const [savingRate, setSavingRate] = useState(false);
+  const [isDarkTheme, setIsDarkTheme] = useState(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true
+  );
+
+  const handleToggleTheme = async () => {
+    const nextDark = !isDarkTheme;
+    setIsDarkTheme(nextDark);
+    document.documentElement.classList.toggle('dark', nextDark);
+    if (user.roleName === 'admin' || user.permissions.settings) {
+      try {
+        await apiFetch('/api/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ theme_mode: nextDark ? 'dark' : 'light' }),
+        });
+      } catch {
+        // ignore if non-admin
+      }
+    }
+  };
 
   const loadNotifications = async () => {
     try {
@@ -137,13 +166,13 @@ export const ErpLayout: React.FC<ErpLayoutProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F7F8FA] dark:bg-[#0F141C] text-[#202938] dark:text-slate-100">
+    <div className="min-h-screen flex bg-[#F7F8FA] dark:bg-[#050816] milky-way-shell text-[#202938] dark:text-slate-100">
       {/* Right Sidebar (RTL) */}
-      <aside className="no-print w-64 shrink-0 bg-white dark:bg-[#171E29] border-l border-[#E7EAF0] dark:border-slate-800 flex flex-col sticky top-0 h-screen">
-        <div className="p-4 border-b border-[#E7EAF0] dark:border-slate-800">
+      <aside className="no-print w-64 shrink-0 bg-white dark:bg-[#0D1326]/92 dark:backdrop-blur-md border-l border-[#E7EAF0] dark:border-[#1E294B] flex flex-col sticky top-0 h-screen">
+        <div className="p-4 border-b border-[#E7EAF0] dark:border-[#1E294B]">
           <MamoLogo customLogoPath={storeLogoPath} size="md" showText />
-          <div className="mt-2.5 text-[11px] font-semibold text-[#7B8494]">
-            إدارة: <span className="text-[#202938] dark:text-slate-200 font-bold">أحمد نوار المامو</span>
+          <div className="mt-2.5 text-[11px] font-semibold text-[#7B8494] dark:text-slate-400">
+            إدارة: <span className="text-[#202938] dark:text-slate-100 font-bold">أحمد نوار المامو</span>
           </div>
         </div>
 
@@ -160,20 +189,20 @@ export const ErpLayout: React.FC<ErpLayoutProps> = ({
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[#2563EB] text-white shadow-sm'
-                    : 'text-[#202938] dark:text-slate-300 hover:bg-[#EAF2FF]/70 dark:hover:bg-slate-800 hover:text-[#2563EB]'
+                    : 'text-[#202938] dark:text-slate-300 hover:bg-[#EAF2FF]/70 dark:hover:bg-[#141D36] hover:text-[#2563EB] dark:hover:text-sky-300'
                 }`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-[#7B8494]'}`} />
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-[#7B8494] dark:text-slate-400'}`} />
                 <span className="truncate">{displayLabel}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-[#E7EAF0] dark:border-slate-800">
+        <div className="p-3 border-t border-[#E7EAF0] dark:border-[#1E294B]">
           <button
             onClick={onLockLogout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 hover:bg-red-50 hover:border-red-200 hover:text-red-700 dark:hover:bg-red-950/40 text-xs font-bold transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-[#E7EAF0] dark:border-[#1E294B] bg-[#F7F8FA] dark:bg-[#141D36] hover:bg-red-50 hover:border-red-200 hover:text-red-700 dark:hover:bg-red-950/40 text-xs font-bold transition-colors whitespace-nowrap"
           >
             <Lock className="w-4 h-4" />
             <span>قفل الحساب / تبديل الموظف</span>
@@ -184,16 +213,16 @@ export const ErpLayout: React.FC<ErpLayoutProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar */}
-        <header className="no-print h-16 bg-white dark:bg-[#171E29] border-b border-[#E7EAF0] dark:border-slate-800 px-6 flex items-center justify-between gap-6 sticky top-0 z-30">
+        <header className="no-print h-16 bg-white dark:bg-[#0D1326]/88 dark:backdrop-blur-md border-b border-[#E7EAF0] dark:border-[#1E294B] px-6 flex items-center justify-between gap-6 sticky top-0 z-30">
           {/* Search Input */}
           <div className="relative w-full max-w-md">
-            <Search className="w-4 h-4 text-[#7B8494] absolute right-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#7B8494] dark:text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={globalSearch}
               onChange={(e) => onGlobalSearchChange(e.target.value)}
               placeholder="ابحث عن منتج أو فاتورة أو عميل أو مورد..."
-              className="w-full pr-10 pl-4 py-2 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              className="w-full pr-10 pl-4 py-2 rounded-xl border border-[#E7EAF0] dark:border-[#1E294B] bg-[#F7F8FA] dark:bg-[#141D36] text-sm focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             />
           </div>
 
@@ -222,11 +251,50 @@ export const ErpLayout: React.FC<ErpLayoutProps> = ({
               </button>
             )}
 
+            {/* Printer Hub Icon Button (USB / Wi-Fi / Bluetooth) */}
+            <button
+              type="button"
+              onClick={onOpenPrinters}
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-[#E7EAF0] dark:border-[#1E294B] bg-[#F7F8FA] dark:bg-[#141D36] hover:bg-[#EAF2FF] dark:hover:bg-[#1A2647] hover:text-[#2563EB] dark:hover:text-sky-300 transition-colors text-xs font-bold whitespace-nowrap"
+              title={defaultPrinterName ? `إعدادات الطابعات — الافتراضية: ${defaultPrinterName}` : 'وصل الطابعة (USB / Wi-Fi / Bluetooth)'}
+              aria-label="وصل وإعداد الطابعات"
+            >
+              <Printer className="w-4 h-4 text-[#2563EB] dark:text-sky-400" />
+              <span className="hidden lg:inline">{defaultPrinterName || 'الطابعات'}</span>
+            </button>
+
+            {/* Standby Splash Lock Button */}
+            <button
+              type="button"
+              onClick={onEnterStandby}
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-[#E7EAF0] dark:border-[#1E294B] bg-[#F7F8FA] dark:bg-[#141D36] hover:bg-[#EAF2FF] dark:hover:bg-[#1A2647] hover:text-[#2563EB] dark:hover:text-sky-300 transition-colors text-xs font-bold whitespace-nowrap"
+              title="تفعيل شاشة الوقوف لحماية البيانات"
+              aria-label="شاشة الوقوف"
+            >
+              <MonitorPause className="w-4 h-4 text-[#202938] dark:text-slate-200" />
+              <span className="hidden xl:inline">شاشة الوقوف</span>
+            </button>
+
+            {/* Milky Way Night / Day Quick Switcher */}
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              className="p-2 rounded-xl border border-[#E7EAF0] dark:border-[#1E294B] bg-[#F7F8FA] dark:bg-[#141D36] hover:bg-[#EAF2FF] dark:hover:bg-[#1A2647] transition-colors"
+              title={isDarkTheme ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى ثيمة مجرة درب التبانة الليلية'}
+              aria-label="تبديل الثيمة الليلية أو النهارية"
+            >
+              {isDarkTheme ? (
+                <Sun className="w-4 h-4 text-amber-300" />
+              ) : (
+                <Moon className="w-4 h-4 text-[#2563EB]" />
+              )}
+            </button>
+
             {/* Notifications Bell */}
             <div className="relative">
               <button
                 onClick={() => setNotifOpen((o) => !o)}
-                className="relative p-2 rounded-xl border border-[#E7EAF0] dark:border-slate-700 bg-[#F7F8FA] dark:bg-slate-800 hover:bg-[#EAF2FF] transition-colors"
+                className="relative p-2 rounded-xl border border-[#E7EAF0] dark:border-[#1E294B] bg-[#F7F8FA] dark:bg-[#141D36] hover:bg-[#EAF2FF] dark:hover:bg-[#1A2647] transition-colors"
                 aria-label="الإشعارات"
               >
                 <Bell className="w-4 h-4 text-[#202938] dark:text-slate-200" />

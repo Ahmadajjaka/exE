@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openConfiguredDb, runMigrations, ADMIN_PERMISSIONS } from './db.ts';
+import { openConfiguredDb, runMigrations, setSetting, ADMIN_PERMISSIONS } from './db.ts';
 import { hashPassword, verifyPassword } from './auth.ts';
 import {
   createPurchaseInvoiceTx,
@@ -14,8 +14,9 @@ import {
   voidSalesInvoiceTx,
 } from './accounting.ts';
 import { syncSystemNotifications } from './alerts.ts';
+import { createFullBackup, validateBackupFolder } from './backup.ts';
 
-function runTests() {
+async function runTests() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mamo-test-'));
   const dbPath = path.join(tmpDir, 'test.db');
   const db = openConfiguredDb(dbPath);
@@ -220,6 +221,22 @@ function runTests() {
     const integrity = db.pragma('integrity_check') as Array<{ integrity_check: string }>;
     assert.equal(integrity[0].integrity_check, 'ok');
 
+    console.log('9. Custom local backup directory & encrypted mirroring check...');
+    const customBackupDir = path.join(tmpDir, 'custom-vault');
+    const dirCheck = validateBackupFolder(customBackupDir);
+    assert.equal(dirCheck.ok, true);
+    assert.equal(dirCheck.writable, true);
+    setSetting(db, 'custom_backup_dir', dirCheck.resolvedPath);
+    const bakResult = await createFullBackup(db, {
+      password: 'VaultPassword#2026',
+      backupType: 'auto',
+      userName: 'أحمد نوار المامو',
+      notes: 'اختبار النسخ المحلي',
+    });
+    assert.equal(bakResult.isEncrypted, true);
+    assert.ok(bakResult.mirroredPath && fs.existsSync(bakResult.mirroredPath));
+    assert.ok(fs.existsSync(path.join(customBackupDir, 'mamo_hardware_latest.db')));
+
     console.log('ALL AUTOMATED TESTS PASSED SUCCESSFULLY!');
   } finally {
     db.close();
@@ -227,4 +244,7 @@ function runTests() {
   }
 }
 
-runTests();
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

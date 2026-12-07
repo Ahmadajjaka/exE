@@ -47,8 +47,11 @@ import {
   createFullBackup,
   createRawSqliteSnapshot,
   restoreFromBackupBuffer,
+  runAutoBackupIfDue,
+  validateBackupFolder,
   wipeOperationalDataKeepLogins,
 } from './backup.ts';
+import { printWifiEscPosReceipt, testWifiPrinter } from './printers.ts';
 
 declare global {
   namespace Express {
@@ -178,7 +181,7 @@ export function createApiRouter() {
       storeNameAr: getSetting(db, 'store_name_ar', 'متجر خردوات المامو'),
       managerName: getSetting(db, 'manager_name', 'أحمد نوار المامو'),
       storeLogoPath: getSetting(db, 'store_logo_path', ''),
-      themeMode: getSetting(db, 'theme_mode', 'light'),
+      themeMode: getSetting(db, 'theme_mode', 'dark'),
     });
   });
 
@@ -292,7 +295,26 @@ export function createApiRouter() {
       todayRate: isAdmin ? rateInfo.rate : null,
       isTodayRateUpdated: isAdmin ? rateInfo.isTodayUpdated : true,
       unreadNotifications: unreadNotifs.cnt,
+      standbySplashMinutes: Math.max(1, Number(getSetting(db, 'standby_splash_minutes', '5')) || 5),
+      standbyRequirePassword: getSetting(db, 'standby_require_password', '1') === '1',
+      autoLockMinutes: Math.max(1, Number(getSetting(db, 'auto_lock_minutes', '15')) || 15),
     });
+  });
+
+  router.post('/auth/unlock', requireAuth, (req, res) => {
+    const db = getDb();
+    const password = String(req.body.password || '');
+    const userRow = db
+      .prepare('SELECT password_hash, password_salt FROM users WHERE id = ? AND is_active = 1')
+      .get(req.session!.userId) as { password_hash: string; password_salt: string } | undefined;
+
+    if (!userRow || !verifyPassword(password, userRow.password_hash, userRow.password_salt)) {
+      res.status(401).json({ error: 'كلمة المرور غير صحيحة لإلغاء شاشة الوقوف.' });
+      return;
+    }
+
+    writeAuditLog(db, req.session!.userId, req.session!.fullName, 'standby_unlock', 'user', req.session!.userId, 'إلغاء قفل شاشة الوقوف والعودة للنظام');
+    res.json({ ok: true });
   });
 
   // ---------------------------------------------------------------------------
@@ -403,7 +425,13 @@ export function createApiRouter() {
     const db = getDb();
     const rows = db.prepare('SELECT key, value FROM settings').all() as Array<{ key: string; value: string }>;
     const map: Record<string, string> = {};
-    for (const r of rows) map[r.key] = r.value;
+    for (const r of rows) {
+      if (r.key === 'auto_backup_password') {
+        map.has_auto_backup_password = r.value ? '1' : '0';
+      } else {
+        map[r.key] = r.value;
+      }
+    }
     res.json(map);
   });
 
@@ -412,7 +440,13 @@ export function createApiRouter() {
     const updates = req.body as Record<string, string | number | boolean>;
     const tx = db.transaction(() => {
       for (const [k, v] of Object.entries(updates)) {
-        if (typeof k === 'string' && k.length > 0 && k !== 'store_logo_path') {
+        if (
+          typeof k === 'string' &&
+          k.length > 0 &&
+          k !== 'store_logo_path' &&
+          k !== 'auto_backup_password' &&
+          k !== 'has_auto_backup_password'
+        ) {
           setSetting(db, k, String(v));
         }
       }
@@ -2553,6 +2587,145 @@ export function createApiRouter() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'فشل استعادة النسخة الاحتياطية.';
       res.status(400).json({ error: msg, code: msg === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED' : undefined });
+    }
+  });
+
+  router.get('/backups/config', requireAuth, requirePerm('backup'), (_req, res) => {
+    const db = getDb();
+    const customDir = getSetting(db, 'custom_backup_dir', '');
+    const dirCheck = validateBackupFolder(customDir);
+    res.json({
+      defaultBackupDir: BACKUPS_DIR,
+      customBackupDir: customDir,
+      customDirResolved: dirCheck.resolvedPath,
+      customDirWritable: dirCheck.ok && dirCheck.writable,
+      autoBackupEnabled: getSetting(db, 'auto_backup_enabled', '1') === '1',
+      autoBackupIntervalHours: Math.max(1, Number(getSetting(db, 'auto_backup_interval_hours', '12')) || 12),
+      autoBackupLastAt: getSetting(db, 'auto_backup_last_at', ''),
+      hasAutoBackupPassword: Boolean(getSetting(db, 'auto_backup_password', '')),
+    });
+  });
+
+  router.post('/backups/config', requireAuth, requireAdmin, (req, res) => {
+    const db = getDb();
+    const customDir = String(req.body.customBackupDir ?? '').trim();
+    const autoBackupEnabled = req.body.autoBackupEnabled !== false;
+    const intervalHours = Math.max(1, Math.min(168, Number(req.body.autoBackupIntervalHours) || 12));
+    const dirCheck = validateBackupFolder(customDir);
+
+    if (!dirCheck.ok) {
+      res.status(400).json({ error: `تعذر استخدام المجلد المحدد: ${dirCheck.error || 'تحقق من المسار والصلاحيات'}` });
+      return;
+    }
+
+    setSetting(db, 'custom_backup_dir', dirCheck.resolvedPath);
+    setSetting(db, 'auto_backup_enabled', autoBackupEnabled ? '1' : '0');
+    setSetting(db, 'auto_backup_interval_hours', String(intervalHours));
+
+    if (typeof req.body.autoBackupPassword === 'string') {
+      const cleanPass = req.body.autoBackupPassword.trim();
+      if (cleanPass.length > 0) {
+        setSetting(db, 'auto_backup_password', cleanPass);
+      } else if (req.body.clearAutoPassword === true) {
+        setSetting(db, 'auto_backup_password', '');
+      }
+    }
+
+    writeAuditLog(
+      db,
+      req.session!.userId,
+      req.session!.fullName,
+      'update_backup_config',
+      'backup',
+      null,
+      dirCheck.resolvedPath ? `تعيين مجلد النسخ الاحتياطي المحلي: ${dirCheck.resolvedPath}` : 'استخدام مجلد النسخ الاحتياطي الافتراضي فقط'
+    );
+
+    res.json({
+      ok: true,
+      customBackupDir: dirCheck.resolvedPath,
+      customDirWritable: dirCheck.writable,
+      hasAutoBackupPassword: Boolean(getSetting(db, 'auto_backup_password', '')),
+    });
+  });
+
+  router.post('/backups/auto-run', requireAuth, async (req, res) => {
+    const db = getDb();
+    try {
+      const force = req.body?.force === true;
+      const out = await runAutoBackupIfDue(db, req.session!.fullName, force);
+      res.json(out);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'فشل النسخ الاحتياطي التلقائي.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // 10B. PRINTER HUB (USB / SYSTEM, WI-FI TCP IP, BLUETOOTH)
+  // ---------------------------------------------------------------------------
+  router.get('/printers', requireAuth, (_req, res) => {
+    const db = getDb();
+    let profiles: unknown[] = [];
+    try {
+      profiles = JSON.parse(getSetting(db, 'printer_profiles_json', '[]'));
+      if (!Array.isArray(profiles)) profiles = [];
+    } catch {
+      profiles = [];
+    }
+    res.json({
+      profiles,
+      defaultPrinterId: getSetting(db, 'default_printer_id', ''),
+    });
+  });
+
+  router.put('/printers', requireAuth, (req, res) => {
+    const db = getDb();
+    const profiles = Array.isArray(req.body?.profiles) ? req.body.profiles : [];
+    const defaultPrinterId = String(req.body?.defaultPrinterId || '');
+    setSetting(db, 'printer_profiles_json', JSON.stringify(profiles));
+    setSetting(db, 'default_printer_id', defaultPrinterId);
+    writeAuditLog(
+      db,
+      req.session!.userId,
+      req.session!.fullName,
+      'update_printers',
+      'settings',
+      null,
+      `تحديث إعدادات الطابعات (${profiles.length} طابعة)`
+    );
+    res.json({ ok: true });
+  });
+
+  router.post('/printers/test-wifi', requireAuth, async (req, res) => {
+    try {
+      const host = String(req.body?.host || '');
+      const port = Number(req.body?.port || 9100);
+      const paperWidth = req.body?.paperWidth === '58mm' ? '58mm' : '80mm';
+      const printSlip = req.body?.printTestSlip !== false;
+      const result = await testWifiPrinter(host, port, paperWidth, printSlip);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'تعذر الاتصال بطابعة Wi-Fi.' });
+    }
+  });
+
+  router.post('/printers/print-escpos', requireAuth, async (req, res) => {
+    try {
+      const result = await printWifiEscPosReceipt({
+        host: String(req.body?.host || ''),
+        port: Number(req.body?.port || 9100),
+        paperWidth: req.body?.paperWidth === '58mm' ? '58mm' : '80mm',
+        storeTitle: String(req.body?.storeTitle || 'MAMO HARDWARE'),
+        subtitle: String(req.body?.subtitle || ''),
+        headerLines: Array.isArray(req.body?.headerLines) ? req.body.headerLines.map(String) : [],
+        bodyLines: Array.isArray(req.body?.bodyLines) ? req.body.bodyLines.map(String) : [],
+        footerLines: Array.isArray(req.body?.footerLines) ? req.body.footerLines.map(String) : [],
+        openCashDrawer: Boolean(req.body?.openCashDrawer),
+        cutPaper: req.body?.cutPaper !== false,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'فشلت الطباعة عبر شبكة Wi-Fi.' });
     }
   });
 

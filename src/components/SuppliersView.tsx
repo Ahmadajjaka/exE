@@ -165,7 +165,7 @@ export const SuppliersView: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               onClick={handleExportStatementExcel}
-              className="px-3.5 py-2 rounded-xl bg-white border border-[#E7EAF0] text-xs font-bold flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#0D1326] border border-[#E7EAF0] dark:border-[#1E294B] text-xs font-bold flex items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5 text-[#2563EB]" />
               <span>تصدير Excel</span>
@@ -264,7 +264,7 @@ export const SuppliersView: React.FC = () => {
                 </tr>
               ) : (
                 statement.ledger.map((row, i) => (
-                  <tr key={i} className="hover:bg-[#F7F8FA]">
+                  <tr key={i} className="hover:bg-[#F7F8FA] dark:hover:bg-[#141D36]">
                     <td className="p-3 tabular-nums">{row.date}</td>
                     <td className="p-3 text-center font-bold">
                       <span

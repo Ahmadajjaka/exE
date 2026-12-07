@@ -163,3 +163,31 @@ export interface WithdrawalVoucherPayload {
   approved_by?: string;
   created_at?: string;
 }
+
+export type PrinterConnectionType = 'usb_system' | 'wifi_ip' | 'bluetooth';
+
+export interface PrinterProfile {
+  id: string;
+  name: string;
+  connectionType: PrinterConnectionType;
+  paperSize: 'a4' | '80mm' | '58mm';
+  host?: string;
+  port?: number;
+  bluetoothName?: string;
+  bluetoothComPort?: string;
+  copies: number;
+  autoPrintOnSale: boolean;
+  openCashDrawer: boolean;
+  cutPaper: boolean;
+}
+
+export interface BackupConfig {
+  defaultBackupDir: string;
+  customBackupDir: string;
+  customDirResolved: string;
+  customDirWritable: boolean;
+  autoBackupEnabled: boolean;
+  autoBackupIntervalHours: number;
+  autoBackupLastAt: string;
+  hasAutoBackupPassword: boolean;
+}
